@@ -21,6 +21,7 @@ import {
   supprimerWbs,
   sauverActivite,
   supprimerActivite,
+  renumeroterProjet,
   sauverCout,
   supprimerCout,
   sauverRessource,
@@ -82,9 +83,9 @@ interface ProjetContextValue {
   upsertRisque: (risque: Risque) => Promise<Risque>;
   removeRisque: (id: EntityId) => void;
   upsertWbs: (item: Wbs) => Promise<Wbs>;
-  removeWbs: (id: EntityId) => void;
+  removeWbs: (id: EntityId) => Promise<void>;
   upsertActivite: (activite: Activite) => Promise<Activite>;
-  removeActivite: (id: EntityId) => void;
+  removeActivite: (id: EntityId) => Promise<void>;
   upsertCout: (cout: Cout) => Promise<Cout>;
   removeCout: (id: EntityId) => void;
   upsertRessource: (ressource: QuantiteDisponible) => Promise<QuantiteDisponible>;
@@ -94,6 +95,8 @@ interface ProjetContextValue {
   setData: (data: ProjetData) => void;
   saveToBackend: () => Promise<void>;
   reloadFromBackend: () => Promise<void>;
+  /** Renumérote les codes WBS / activités selon l'ordre courant (après déplacement ou suppression). */
+  renumeroter: () => Promise<void>;
   isSaving: boolean;
   saveError: string | null;
   lastSavedAt: Date | null;
@@ -301,7 +304,7 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
       couts: data.couts.filter(c => !removedActiviteIds.has(c.id_activite || '')),
       ressources: data.ressources.filter(r => !removedActiviteIds.has(r.id_activites || ''))
     });
-    void supprimerWbs(id).catch(() => {});
+    return supprimerWbs(id).catch(() => {});
   }, [data, persist]);
 
   const upsertActivite = useCallback(async (activite: Activite) => {
@@ -327,7 +330,7 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
       ressources: data.ressources.filter(r => r.id_activites !== id),
       approvisionnements: data.approvisionnements.filter(a => a.id_activite !== id)
     });
-    void supprimerActivite(id).catch(() => {});
+    return supprimerActivite(id).catch(() => {});
   }, [data, persist]);
 
   const upsertCout = useCallback(async (cout: Cout) => {
@@ -479,6 +482,29 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
     setSaveError(null);
   }, [projetId]);
 
+  const renumeroter = useCallback(async () => {
+    const res = await renumeroterProjet(projetId).catch(() => null);
+    if (!res) return;
+    const codesWbs = new Map(res.wbs.map(w => [w.id_wbs, w]));
+    const codesAct = new Map(res.activites.map(a => [a.id_activites, a]));
+    // Mise à jour fonctionnelle : on ne touche qu'aux codes, sur l'état le plus récent.
+    setDataState(prev => {
+      const next: ProjetData = {
+        ...prev,
+        wbs: prev.wbs.map(w => {
+          const r = codesWbs.get(w.id_wbs);
+          return r ? { ...w, code_wbs: r.code_wbs, niveau_hierarchie: r.niveau_hierarchie } : w;
+        }),
+        activites: prev.activites.map(a => {
+          const r = codesAct.get(a.id_activites);
+          return r ? { ...a, code_activite: r.code_activite } : a;
+        })
+      };
+      saveProjetData(projetId, next);
+      return next;
+    });
+  }, [projetId]);
+
   const value = useMemo<ProjetContextValue>(() => ({
     projetId,
     data,
@@ -523,6 +549,7 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
     setData: persist,
     saveToBackend,
     reloadFromBackend,
+    renumeroter,
     isSaving,
     saveError,
     lastSavedAt,
@@ -537,7 +564,7 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
     upsertLivrable, removeLivrable, upsertRisque, removeRisque,
     upsertWbs, removeWbs, upsertActivite, removeActivite, upsertCout, removeCout,
     upsertRessource, removeRessource, upsertApprovisionnement, removeApprovisionnement,
-    persist, saveToBackend, reloadFromBackend,
+    persist, saveToBackend, reloadFromBackend, renumeroter,
     isSaving, saveError, lastSavedAt, isLoadingProjet, offlinePending, accesRefuse
   ]);
 

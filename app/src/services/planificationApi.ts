@@ -143,6 +143,19 @@ export const supprimerActivite = async (id: string): Promise<void> => {
   await apiRequest(`/activites/${id}/`, { method: 'DELETE' });
 };
 
+/**
+ * Renumérote les codes WBS et activités du projet selon leur ordre actuel
+ * (après un déplacement ou une suppression). Les liens de séquencement
+ * reposent sur les identifiants et ne sont pas affectés.
+ */
+export const renumeroterProjet = async (projetId: string): Promise<{ wbs: Wbs[]; activites: Activite[] } | null> => {
+  if (!isBackendId(projetId)) return null;
+  const result = await apiRequest<{ wbs: Record<string, unknown>[]; activites: Record<string, unknown>[] }>(
+    `/projets/${projetId}/renumeroter/`, { method: 'POST' }
+  );
+  return { wbs: result.wbs.map(mapWbs), activites: result.activites.map(mapActivite) };
+};
+
 // ===== COUTS =====
 
 const coutPayload = (cout: Cout, activiteId?: string) => ({

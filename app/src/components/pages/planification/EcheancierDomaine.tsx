@@ -8,6 +8,7 @@ import { buildWbsTree, getNextWbsCode } from '../../../types/helpers';
 import { sauverWbs, sauverActivite, isBackendId } from '../../../services/planificationApi';
 import type { Activite, StatutActivite, Wbs as WbsEntity } from '../../../types';
 import { KanbanActivites } from './KanbanActivites';
+import { SearchSelect } from '../../SearchSelect';
 
 type Mode = 'wbs' | 'activites' | 'sequencer' | 'durees' | 'gantt';
 
@@ -55,7 +56,7 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
   const mode = modeFromProcessus(processus);
   const showActivites = mode !== 'wbs';
 
-  const { wbs, activites, projet, data, setData, upsertWbs, removeWbs, upsertActivite, removeActivite } = useProjet();
+  const { wbs, activites, projet, data, setData, upsertWbs, removeWbs, upsertActivite, removeActivite, renumeroter } = useProjet();
 
   // #23 : deplacement vertical (monter/descendre) d'un WBS dans sa fratrie.
   const moveWbs = async (node: WbsEntity, dir: 'up' | 'down') => {
@@ -74,6 +75,7 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
     });
     setData({ ...data, wbs: nextWbs });
     await Promise.all(changed.filter(w => isBackendId(w.id_wbs)).map(w => sauverWbs(w, w.id_projet).catch(() => {})));
+    await renumeroter();
   };
 
   // #23 : deplacement vertical d'une activite / sous-activite dans sa fratrie.
@@ -95,6 +97,7 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
     });
     setData({ ...data, activites: nextActivites });
     await Promise.all(changed.filter(a => isBackendId(a.id_activites)).map(a => sauverActivite(a, a.id_wbs).catch(() => {})));
+    await renumeroter();
   };
   const { confirm, ConfirmDialog } = useConfirm();
   const { notifySuccess, notifyError, NotificationToast } = useNotification();
@@ -168,8 +171,9 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
   const handleDeleteNode = async (node: WbsEntity) => {
     const ok = await confirm({ message: `Supprimer "${node.code_wbs} — ${node.nom_travail}" ainsi que tous ses sous-éléments et activités ? Cette action est irréversible.` });
     if (!ok) return;
-    removeWbs(node.id_wbs);
     setSelectedNodeId(null);
+    await removeWbs(node.id_wbs);
+    await renumeroter();
   };
 
   // ===== ACTIVITES (définir) =====
@@ -206,10 +210,8 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
   // #1 : vue du planning (Gantt ou Kanban) dans « Élaborer l'échéancier ».
   const [vuePlanning, setVuePlanning] = useState<'gantt' | 'kanban'>('gantt');
 
-  // Kanban : changement de statut par glisser-déposer. « Terminé » => 100 %,
-  // « À faire » => 0 % ; « En cours » conserve la progression saisie.
-  const changerStatutActivite = async (act: Activite, statut: StatutActivite) => {
-    const progression = statut === 'Terminé' ? 100 : statut === 'À faire' ? 0 : act.progression;
+  // Kanban : statut et avancement enregistrés ensemble (cohérence assurée par le Kanban).
+  const changerStatutActivite = async (act: Activite, statut: StatutActivite, progression: number) => {
     try {
       await upsertActivite({ ...act, statut_activite: statut, progression });
     } catch (err) {
@@ -256,8 +258,9 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
   const handleDeleteActivite = async (a: Activite) => {
     const ok = await confirm({ message: `Supprimer l'activité "${a.nom_activite}" ? Ses coûts et ressources associés seront aussi supprimés.` });
     if (!ok) return;
-    removeActivite(a.id_activites);
     if (selectedActiviteId === a.id_activites) setSelectedActiviteId(null);
+    await removeActivite(a.id_activites);
+    await renumeroter();
   };
 
   // ===== ESTIMER LA DURÉE (modal) =====
@@ -529,6 +532,7 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
           <Section title="Prédécesseurs">
             <LiensEditor
               candidats={predCandidats}
+              lots={wbs}
               liens={preds}
               onAdd={addPredecesseur}
               onSetType={setPredecesseurType}
@@ -541,6 +545,7 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
           <Section title="Successeurs">
             <LiensEditor
               candidats={succCandidats}
+              lots={wbs}
               liens={succs}
               onAdd={addSuccesseur}
               onSetType={setSuccesseurType}
@@ -589,7 +594,7 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
             <KanbanActivites
               wbs={wbs}
               activites={activites}
-              onChangerStatut={changerStatutActivite}
+              onEnregistrer={changerStatutActivite}
               onEditer={openEditActivite}
               onAjouter={openAddActivite}
             />
@@ -688,8 +693,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 // Éditeur de liens typés (prédécesseurs / successeurs) : ajout par menu
 // déroulant + une ligne par lien avec son type de relation (FD/DD/DF/FF).
-function LiensEditor({ candidats, liens, onAdd, onSetType, onSetDelai, onRemove, label, placeholder }: {
+function LiensEditor({ candidats, lots, liens, onAdd, onSetType, onSetDelai, onRemove, label, placeholder }: {
   candidats: Activite[];
+  lots: WbsEntity[];
   liens: Lien[];
   onAdd: (id: string) => void;
   onSetType: (id: string, type: string) => void;
@@ -698,17 +704,23 @@ function LiensEditor({ candidats, liens, onAdd, onSetType, onSetDelai, onRemove,
   label: (id: string) => string;
   placeholder: string;
 }) {
+  const lotParId = new Map(lots.map(w => [w.id_wbs, w]));
+  const options = [...candidats]
+    .sort((a, b) => (a.code_activite || '').localeCompare(b.code_activite || '', undefined, { numeric: true }))
+    .map(a => {
+      const lot = lotParId.get(a.id_wbs);
+      return { value: a.id_activites, label: a.nom_activite, code: a.code_activite, detail: lot ? `${lot.code_wbs} — ${lot.nom_travail}` : undefined };
+    });
   return (
     <div className="space-y-2">
-      <select
-        value=""
+      {/* Recherche par code ou nom au lieu de faire défiler toute la liste */}
+      <SearchSelect
+        options={options}
+        onChange={(id) => { if (id) onAdd(id); }}
+        placeholder={placeholder}
+        resetApresChoix
         disabled={candidats.length === 0}
-        onChange={(e) => { if (e.target.value) onAdd(e.target.value); }}
-        className="w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-[#1e3a5f] disabled:bg-gray-50 disabled:text-gray-400"
-      >
-        <option value="">{candidats.length === 0 ? 'Aucune activité disponible' : placeholder}</option>
-        {candidats.map(a => <option key={a.id_activites} value={a.id_activites}>{a.nom_activite}</option>)}
-      </select>
+      />
       {liens.length === 0 ? (
         <p className="text-xs text-gray-500">Aucun.</p>
       ) : (

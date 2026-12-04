@@ -6,6 +6,7 @@ import { useProjetChain } from "../hooks/useProjetChain";
 import { useOnline } from "../hooks/useOnline";
 import { Sidebar } from "./Sidebar";
 import { PhaseRibbon } from "./PhaseRibbon";
+import { RechercheGlobale } from "../components/RechercheGlobale";
 
 export default function Layout() {
     const { projetId } = useParams();
@@ -21,7 +22,7 @@ export default function Layout() {
     return <GlobalShell />;
 }
 
-function TopBar({ title, onMenu, extra }: { title: string; onMenu: () => void; extra?: ReactNode }) {
+function TopBar({ title, onMenu, extra, recherche }: { title: string; onMenu: () => void; extra?: ReactNode; recherche?: ReactNode }) {
     return (
         <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 lg:px-6">
             <div className="flex min-w-0 items-center gap-2">
@@ -38,6 +39,7 @@ function TopBar({ title, onMenu, extra }: { title: string; onMenu: () => void; e
                 <p className="min-w-0 truncate text-sm font-medium text-slate-900 sm:text-base" title={title}>{title}</p>
             </div>
             <div className="flex shrink-0 items-center gap-3">
+                {recherche}
                 {extra}
                 <div className="hidden rounded-md border border-gray-400 p-1 sm:block">
                     <Icon name="bell" />
@@ -139,7 +141,7 @@ function GlobalShell() {
             <MobileBackdrop open={open} onClose={() => setOpen(false)} />
 
             <div className="flex h-full min-w-0 flex-1 flex-col">
-                <TopBar title="TERMINATOR — Gestion de projets" onMenu={() => setOpen(true)} extra={<OfflinePill />} />
+                <TopBar title="TERMINATOR — Gestion de projets" onMenu={() => setOpen(true)} extra={<OfflinePill />} recherche={<RechercheGlobale />} />
                 <div className="relative min-h-0 w-full flex-1 overflow-auto p-4">
                     <Outlet />
                 </div>
@@ -169,7 +171,9 @@ function InProjectShell({ projetId }: { projetId: string }) {
             <MobileBackdrop open={open} onClose={() => setOpen(false)} />
 
             <div className="flex h-full min-w-0 flex-1 flex-col">
-                <TopBar title={titre} onMenu={() => setOpen(true)} extra={<><SyncPill /><OfflinePill /></>} />
+                <TopBar title={titre} onMenu={() => setOpen(true)} extra={<><SyncPill /><OfflinePill /></>}
+                    recherche={!accesRefuse && <RechercheGlobale projetId={projetId} estDossier={estDossier} dansDossier={chain.length > 1} />}
+                />
 
                 {/* ruban Phase -> Domaine de connaissance (pas pour un dossier) */}
                 {!accesRefuse && !estDossier && <PhaseRibbon projetId={projetId} />}

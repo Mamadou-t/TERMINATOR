@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Navigate, useParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { Icon, KpiCard, ProcessusNav } from '~/src/components';
 import { findDomaine, findPhase, defaultDomaineForPhase, processusForDomaine } from '~/src/lib/domaines';
 import { useDomaineInfo } from '~/src/lib/domaineInfo';
@@ -34,7 +34,14 @@ function DomaineAvecProcessus({
     domaineDef: ReturnType<typeof findDomaine>;
     processus: string[];
 }) {
-    const [activeProcessus, setActiveProcessus] = useState(0);
+    // ?processus=<nom> (lien venant de la recherche globale) : ouvre ce processus.
+    const [searchParams] = useSearchParams();
+    const processusDemande = searchParams.get('processus');
+    const indexDemande = processusDemande ? processus.indexOf(processusDemande) : -1;
+    const [activeProcessus, setActiveProcessus] = useState(Math.max(indexDemande, 0));
+    useEffect(() => {
+        if (indexDemande >= 0) setActiveProcessus(indexDemande);
+    }, [indexDemande, searchParams]);
     const info = useDomaineInfo(domaineDef.slug);
     const Contenu = domaineDef.component;
 
