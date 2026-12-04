@@ -15,6 +15,10 @@ class Utilisateur(AbstractBaseUser, PermissionsMixin, BaseModel):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
 
+    # Presence (#4) : horodatage mis a jour par un heartbeat client periodique.
+    # "En ligne" = derniere_activite recente (seuil applique cote frontend).
+    derniere_activite = models.DateTimeField(null=True, blank=True)
+
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['nom', 'prenom']
 

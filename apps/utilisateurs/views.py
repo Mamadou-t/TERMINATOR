@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -41,3 +42,15 @@ class ProfilView(generics.RetrieveUpdateAPIView):
 
     def get_object(self):
         return self.request.user
+
+
+class HeartbeatView(APIView):
+    """Presence (#4) : le client appelle ce point periodiquement tant que
+    l'app est ouverte ; on horodate la derniere activite de l'utilisateur."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        request.user.derniere_activite = timezone.now()
+        request.user.save(update_fields=['derniere_activite'])
+        return Response(status=status.HTTP_204_NO_CONTENT)

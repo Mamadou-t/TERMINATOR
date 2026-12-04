@@ -9,8 +9,8 @@ Utilisateur = get_user_model()
 class UtilisateurSerializer(serializers.ModelSerializer):
     class Meta:
         model = Utilisateur
-        fields = ('id', 'email', 'nom', 'prenom', 'is_staff', 'cree_le')
-        read_only_fields = ('id', 'is_staff', 'cree_le')
+        fields = ('id', 'email', 'nom', 'prenom', 'is_staff', 'cree_le', 'derniere_activite')
+        read_only_fields = ('id', 'is_staff', 'cree_le', 'derniere_activite')
 
 
 class InscriptionSerializer(serializers.ModelSerializer):
