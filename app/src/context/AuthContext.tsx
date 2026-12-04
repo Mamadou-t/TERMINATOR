@@ -3,6 +3,7 @@ import { clearTokens, getAccessToken } from '~/src/lib/api';
 import {
   connexion as apiConnexion,
   deconnexion as apiDeconnexion,
+  envoyerPresence,
   inscription as apiInscription,
   recupererProfil,
   type InscriptionPayload,
@@ -38,6 +39,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .finally(() => setIsLoading(false));
   }, []);
+
+  // #4 Présence : heartbeat périodique tant qu'un utilisateur est connecté.
+  useEffect(() => {
+    if (!utilisateur) return;
+    const ping = () => { void envoyerPresence().catch(() => {}); };
+    ping();
+    const timer = window.setInterval(ping, 20_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') ping(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [utilisateur]);
 
   const connexion = useCallback(async (email: string, password: string) => {
     const user = await apiConnexion(email, password);

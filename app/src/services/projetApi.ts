@@ -1,5 +1,5 @@
 import { createMockProjetData, getProjetData, hasProjetData, saveProjetData as persistLocalProjetData } from '../data/mockProjet';
-import { chargerDonneesDemarrage, isBackendId } from './demarrageApi';
+import { ProjetInaccessibleError, chargerDonneesDemarrage, isBackendId } from './demarrageApi';
 import { chargerDonneesPlanification } from './planificationApi';
 import type { ProjetData } from '../types';
 
@@ -34,7 +34,9 @@ export const fetchProjetData = async (projetId: string): Promise<ProjetData> => 
   try {
     const apresDemarrage = await chargerDonneesDemarrage(projetId, fallback);
     return await chargerDonneesPlanification(projetId, apresDemarrage);
-  } catch {
+  } catch (err) {
+    // Accès refusé : on remonte l'erreur au lieu d'afficher un cache local.
+    if (err instanceof ProjetInaccessibleError) throw err;
     return fallback;
   }
 };
@@ -42,7 +44,8 @@ export const fetchProjetData = async (projetId: string): Promise<ProjetData> => 
 export const loadProjetData = async (projetId: string): Promise<ProjetData> => {
   try {
     return await fetchProjetData(projetId);
-  } catch {
+  } catch (err) {
+    if (err instanceof ProjetInaccessibleError) throw err;
     return createMockProjetData(projetId);
   }
 };

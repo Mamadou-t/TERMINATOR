@@ -6,6 +6,7 @@ import {
   creerOuMajCharte,
   creerOuMajProjet,
   isBackendId,
+  ProjetInaccessibleError,
   sauverLigneBudgetaire,
   sauverLigneCalendrier,
   sauverLivrable,
@@ -99,6 +100,8 @@ interface ProjetContextValue {
   isLoadingProjet: boolean;
   /** #24 : des modifications locales attendent d'être synchronisées (créées hors ligne). */
   offlinePending: boolean;
+  /** Le projet est introuvable ou l'utilisateur n'en est pas membre. */
+  accesRefuse: boolean;
 }
 
 const ProjetContext = createContext<ProjetContextValue | null>(null);
@@ -112,16 +115,20 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
   const [isLoadingProjet, setIsLoadingProjet] = useState(true);
   // #24 : modifications enregistrées en local mais pas encore synchronisées (hors ligne).
   const [offlinePending, setOfflinePending] = useState(false);
+  const [accesRefuse, setAccesRefuse] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setDataState(getProjetData(projetId));
     setIsLoadingProjet(true);
+    setAccesRefuse(false);
 
     loadProjetData(projetId).then((loaded) => {
       if (!cancelled) {
         setDataState(loaded);
       }
+    }).catch((err) => {
+      if (!cancelled && err instanceof ProjetInaccessibleError) setAccesRefuse(true);
     }).finally(() => {
       if (!cancelled) {
         setIsLoadingProjet(false);
@@ -520,7 +527,8 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
     saveError,
     lastSavedAt,
     isLoadingProjet,
-    offlinePending
+    offlinePending,
+    accesRefuse
   }), [
     projetId, data, updateProjet, updateCharte, updatePerimetre,
     upsertPartiePrenante, removePartiePrenante, getPartiesPrenantesProjet,
@@ -530,7 +538,7 @@ export function ProjetProvider({ children }: { children: ReactNode }) {
     upsertWbs, removeWbs, upsertActivite, removeActivite, upsertCout, removeCout,
     upsertRessource, removeRessource, upsertApprovisionnement, removeApprovisionnement,
     persist, saveToBackend, reloadFromBackend,
-    isSaving, saveError, lastSavedAt, isLoadingProjet, offlinePending
+    isSaving, saveError, lastSavedAt, isLoadingProjet, offlinePending, accesRefuse
   ]);
 
   return <ProjetContext.Provider value={value}>{children}</ProjetContext.Provider>;

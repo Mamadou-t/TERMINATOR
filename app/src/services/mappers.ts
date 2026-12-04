@@ -54,7 +54,8 @@ export const mapProjet = (payload: Record<string, unknown> | null | undefined): 
   ordre: toNumber(payload?.ordre) ?? 0,
   taux_frais: toNumber(payload?.taux_frais) ?? 0,
   taux_majorations: toNumber(payload?.taux_majorations) ?? 0,
-  taux_marge_aleas: toNumber(payload?.taux_marge_aleas) ?? 0
+  taux_marge_aleas: toNumber(payload?.taux_marge_aleas) ?? 0,
+  est_dossier: payload?.est_dossier === true
 });
 
 export const mapCharte = (payload: Record<string, unknown> | null | undefined): Charte => ({

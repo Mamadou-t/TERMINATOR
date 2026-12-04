@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestList } from '../lib/api';
+import { ApiError, apiRequest, apiRequestList } from '../lib/api';
 import { mapCharte, mapLigneBudgetaire, mapLigneCalendrier, mapLivrable, mapPartiePrenante, mapProjet } from './mappers';
 import type { Charte, LigneBudgetaire, LigneCalendrier, Livrable, PartiePrenante, Projet, ProjetData } from '../types';
 
@@ -26,7 +26,8 @@ const projetPayload = (projet: Projet) => ({
   ordre: projet.ordre ?? 0,
   taux_frais: projet.taux_frais ?? 0,
   taux_majorations: projet.taux_majorations ?? 0,
-  taux_marge_aleas: projet.taux_marge_aleas ?? 0
+  taux_marge_aleas: projet.taux_marge_aleas ?? 0,
+  est_dossier: projet.est_dossier ?? false
 });
 
 export const listerProjets = async (): Promise<Projet[]> => {
@@ -48,12 +49,23 @@ export const lierCharteAuProjet = async (projetId: string, charteId: string): Pr
   await apiRequest(`/projets/${projetId}/`, { method: 'PATCH', body: JSON.stringify({ charte: charteId }) });
 };
 
+/** Le projet existe peut-être, mais l'utilisateur n'y a pas accès (non membre). */
+export class ProjetInaccessibleError extends Error {
+  constructor() {
+    super("Ce projet est introuvable ou vous n'y avez pas accès.");
+  }
+}
+
 export const obtenirProjet = async (projetId: string): Promise<Projet | null> => {
   if (!isBackendId(projetId)) return null;
   try {
     const result = await apiRequest<Record<string, unknown>>(`/projets/${projetId}/`);
     return mapProjet(result);
-  } catch {
+  } catch (err) {
+    // Accès refusé : ne surtout pas retomber sur un cache local périmé.
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+      throw new ProjetInaccessibleError();
+    }
     return null;
   }
 };

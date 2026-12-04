@@ -34,6 +34,8 @@ export interface Projet {
   taux_frais?: number;
   taux_majorations?: number;
   taux_marge_aleas?: number;
+  /** Dossier : regroupe des sous-projets, sans données propres (synthèse seule). */
+  est_dossier?: boolean;
 }
 
 /** Table charte */

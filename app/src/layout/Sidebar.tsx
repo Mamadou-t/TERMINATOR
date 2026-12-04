@@ -1,5 +1,7 @@
 import { Link, useLocation } from 'react-router';
 import { Icon, ProjetTreeNav, UserMenu } from '../components';
+import { MembresProjet } from '../components/MembresProjet';
+import { PHASES } from '../lib/domaines';
 
 interface SidebarProps {
   projetId?: string;
@@ -12,6 +14,11 @@ export function Sidebar({ projetId, open = false, onClose }: SidebarProps) {
   const location = useLocation();
   const dashboardPath = projetId ? `/projet/${projetId}/Dashboard` : undefined;
   const isDashboardActive = !!dashboardPath && location.pathname === dashboardPath;
+  // #5 : le tableau de bord s'ouvre sur la phase courante (/projet/:id/:phase/:domaine).
+  const phaseCourante = location.pathname.split('/')[3];
+  const dashboardLink = dashboardPath && phaseCourante && PHASES.some((p) => p.slug === phaseCourante)
+    ? `${dashboardPath}?phase=${phaseCourante}`
+    : dashboardPath;
 
   return (
     <aside
@@ -40,8 +47,8 @@ export function Sidebar({ projetId, open = false, onClose }: SidebarProps) {
           <p className="text-xs font-medium tracking-wide text-[#ffffff61]">NAVIGATION</p>
         </div>
         <div className="pl-2 space-y-1">
-          {dashboardPath ? (
-            <Link to={dashboardPath} onClick={onClose}>
+          {dashboardLink ? (
+            <Link to={dashboardLink} onClick={onClose}>
               <div
                 className={`flex items-center px-2 py-1 rounded-md transition-all duration-200 group ${
                   isDashboardActive ? 'bg-[#ffffff20] text-white' : 'text-white hover:bg-[#ffffff10]'
@@ -68,6 +75,9 @@ export function Sidebar({ projetId, open = false, onClose }: SidebarProps) {
 
       {/* Arbre des projets */}
       <ProjetTreeNav activeProjetId={projetId} />
+
+      {/* #4 : membres du projet et présence */}
+      {projetId && <MembresProjet projetId={projetId} />}
 
       {/* Bas de sidebar : profil et paramètres */}
       <div className="pl-3 pr-2 pt-2 pb-3 border-t border-t-[#ffffff17] space-y-1">

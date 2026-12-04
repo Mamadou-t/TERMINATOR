@@ -6,7 +6,8 @@ import { useNotification } from '../../../hooks/useNotification';
 import { formatApiError } from '../../../lib/api';
 import { buildWbsTree, getNextWbsCode } from '../../../types/helpers';
 import { sauverWbs, sauverActivite, isBackendId } from '../../../services/planificationApi';
-import type { Activite, Wbs as WbsEntity } from '../../../types';
+import type { Activite, StatutActivite, Wbs as WbsEntity } from '../../../types';
+import { KanbanActivites } from './KanbanActivites';
 
 type Mode = 'wbs' | 'activites' | 'sequencer' | 'durees' | 'gantt';
 
@@ -202,6 +203,20 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
   const openAddSousActivite = (parent: Activite) => setActModal({ open: true, nom: '', description: '', wbsId: parent.id_wbs, parentId: parent.id_activites });
   const openEditActivite = (a: Activite) => setActModal({ open: true, id: a.id_activites, nom: a.nom_activite, description: a.description_activite || '', wbsId: a.id_wbs, parentId: a.id_activite_parent });
 
+  // #1 : vue du planning (Gantt ou Kanban) dans « Élaborer l'échéancier ».
+  const [vuePlanning, setVuePlanning] = useState<'gantt' | 'kanban'>('gantt');
+
+  // Kanban : changement de statut par glisser-déposer. « Terminé » => 100 %,
+  // « À faire » => 0 % ; « En cours » conserve la progression saisie.
+  const changerStatutActivite = async (act: Activite, statut: StatutActivite) => {
+    const progression = statut === 'Terminé' ? 100 : statut === 'À faire' ? 0 : act.progression;
+    try {
+      await upsertActivite({ ...act, statut_activite: statut, progression });
+    } catch (err) {
+      notifyError(formatApiError(err));
+    }
+  };
+
   const codeApercuActivite = () => {
     if (actModal.id) return activites.find(a => a.id_activites === actModal.id)?.code_activite ?? '—';
     if (actModal.parentId) {
@@ -256,7 +271,12 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
     const finProjet = projet.date_fin_prevue;
     const depasse = !!finProjet && ((!!dureeModal.debut && dureeModal.debut > finProjet) || (!!dureeModal.fin && dureeModal.fin > finProjet));
     if (depasse) {
-      const ok = await confirm({ message: `La date saisie dépasse la date de fin prévue du projet (${fmtDate(finProjet)}). Voulez-vous continuer ?` });
+      const ok = await confirm({
+        title: 'Date hors période du projet',
+        message: `La date saisie dépasse la date de fin prévue du projet (${fmtDate(finProjet)}). Voulez-vous continuer ?`,
+        confirmLabel: 'Continuer',
+        variant: 'primary'
+      });
       if (!ok) return;
     }
     try {
@@ -550,7 +570,30 @@ export default function EcheancierDomaine({ processus }: { processus?: string })
 
       {mode === 'gantt' ? (
         <div className="flex-1 min-h-0 border-t border-gray-200 bg-white flex flex-col">
-          <GanttGrid wbs={wbs} activites={activites} rootNodes={rootNodes} expandedNodes={expandedNodes} onToggle={toggleExpanded} selectedActiviteId={selectedActiviteId} onSelectActivite={setSelectedActiviteId} />
+          {/* #1 : bascule Gantt / Kanban */}
+          <div className="flex shrink-0 items-center gap-1 border-b border-gray-200 px-3 py-2">
+            {(['gantt', 'kanban'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setVuePlanning(v)}
+                className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${vuePlanning === v ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 hover:bg-gray-100'}`}
+              >
+                {v === 'gantt' ? 'Gantt' : 'Kanban'}
+              </button>
+            ))}
+          </div>
+          {vuePlanning === 'gantt' ? (
+            <GanttGrid wbs={wbs} activites={activites} rootNodes={rootNodes} expandedNodes={expandedNodes} onToggle={toggleExpanded} selectedActiviteId={selectedActiviteId} onSelectActivite={setSelectedActiviteId} />
+          ) : (
+            <KanbanActivites
+              wbs={wbs}
+              activites={activites}
+              onChangerStatut={changerStatutActivite}
+              onEditer={openEditActivite}
+              onAjouter={openAddActivite}
+            />
+          )}
         </div>
       ) : mode === 'durees' ? (
         <div className="flex-1 min-h-0 border-t border-gray-200 bg-white flex flex-col">

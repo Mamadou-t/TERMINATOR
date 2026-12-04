@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, Loading, UserMenu } from "../components";
-import { useParams, Outlet } from "react-router";
+import { Link, useParams, Outlet } from "react-router";
 import { ProjetProvider, useProjet } from "../context/ProjetContext";
 import { useProjetChain } from "../hooks/useProjetChain";
 import { useOnline } from "../hooks/useOnline";
@@ -116,6 +116,21 @@ function SyncPill() {
     );
 }
 
+function AccesRefuse() {
+    return (
+        <div className="mx-auto mt-16 max-w-md rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+            <Icon name="eye-off" size="xl" className="mx-auto text-slate-400" />
+            <h1 className="mt-4 text-lg font-semibold text-slate-900">Projet inaccessible</h1>
+            <p className="mt-2 text-sm text-slate-600">
+                Ce projet n'existe pas ou vous n'en êtes pas membre. Demandez à son chef de projet de vous y ajouter.
+            </p>
+            <Link to="/" className="mt-6 inline-block rounded-md bg-[#1e3a5f] px-4 py-2 text-sm font-medium text-white hover:bg-[#2a4a6b]">
+                Retour à l'accueil
+            </Link>
+        </div>
+    );
+}
+
 function GlobalShell() {
     const [open, setOpen] = useState(false);
     return (
@@ -135,8 +150,10 @@ function GlobalShell() {
 
 function InProjectShell({ projetId }: { projetId: string }) {
     const [open, setOpen] = useState(false);
-    const { projet, isLoadingProjet } = useProjet();
+    const { projet, isLoadingProjet, accesRefuse } = useProjet();
     const chain = useProjetChain(projetId);
+    // Un dossier n'a ni phases ni domaines : seulement sa synthèse.
+    const estDossier = !isLoadingProjet && !!projet.est_dossier;
 
     const nomProjetAffiche = projet.nom_projet || 'Nouveau projet';
     // Fil d'Ariane : projet de base / ... / projet courant (nom courant frais
@@ -144,23 +161,23 @@ function InProjectShell({ projetId }: { projetId: string }) {
     const noms = chain.length
         ? chain.map((p, i) => (i === chain.length - 1 ? nomProjetAffiche : p.nom_projet))
         : [nomProjetAffiche];
-    const titre = `Projet : ${noms.join(' / ')}`;
+    const titre = accesRefuse ? 'Accès refusé' : `${estDossier ? 'Dossier' : 'Projet'} : ${noms.join(' / ')}`;
 
     return (
         <div className="flex h-screen w-screen overflow-hidden bg-[#f1f3f7]">
-            <Sidebar projetId={projetId} open={open} onClose={() => setOpen(false)} />
+            <Sidebar projetId={accesRefuse ? undefined : projetId} open={open} onClose={() => setOpen(false)} />
             <MobileBackdrop open={open} onClose={() => setOpen(false)} />
 
             <div className="flex h-full min-w-0 flex-1 flex-col">
                 <TopBar title={titre} onMenu={() => setOpen(true)} extra={<><SyncPill /><OfflinePill /></>} />
 
-                {/* ruban Phase -> Domaine de connaissance */}
-                <PhaseRibbon projetId={projetId} />
+                {/* ruban Phase -> Domaine de connaissance (pas pour un dossier) */}
+                {!accesRefuse && !estDossier && <PhaseRibbon projetId={projetId} />}
 
                 {/* le fond dynamique */}
                 <div className="relative min-h-0 w-full flex-1 overflow-auto p-4">
                     {isLoadingProjet && <Loading fullScreen message="Chargement..." />}
-                    <Outlet />
+                    {accesRefuse ? <AccesRefuse /> : <Outlet />}
                 </div>
             </div>
         </div>

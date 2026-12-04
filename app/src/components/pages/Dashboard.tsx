@@ -1,237 +1,162 @@
-import React from 'react';
-import {
-    Card,
-    Badge,
-    Alert,
-    CardHeader,
-    CardContent
-} from '../';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { Icon } from '../';
 import { useProjet } from '../../context/ProjetContext';
-import { SyntheseSousProjets } from './SyntheseSousProjets';
+import { useNotification } from '../../hooks/useNotification';
+import { formatApiError } from '../../lib/api';
+import { DEFAULT_PHASE, PHASES, findPhase } from '../../lib/domaines';
+import { isBackendId } from '../../services/demarrageApi';
+import { chargerConfigTableauBord, enregistrerConfigTableauBord } from '../../services/tableauBordApi';
+import { WIDGETS, WIDGETS_PAR_DEFAUT } from './DashboardWidgets';
+import { DossierSynthese } from './SyntheseSousProjets';
 
-interface DashboardAlert {
-    variant: 'warning' | 'info' | 'success' | 'error';
-    title: string;
-    message: string;
+/**
+ * #5 : tableau de bord lié à chaque phase. La phase est dans l'URL (?phase=),
+ * et les widgets affichés sont choisis via « Personnaliser » puis sauvegardés
+ * par projet + phase (partagés entre les membres du projet).
+ */
+export default function Dashboard() {
+  const { projet, isLoadingProjet } = useProjet();
+  // Un dossier n'a pas de tableau de bord par phase : seulement sa synthèse.
+  if (!isLoadingProjet && projet.est_dossier) return <DossierSynthese dossier={projet} />;
+  return <TableauDeBordPhase />;
 }
 
-export default function Dashboard({ params }: { params?: Record<string, string | undefined> }) {
-    const { projet, charte, partiesPrenantes, activites, risques, livrables, wbs, couts } = useProjet();
+function TableauDeBordPhase() {
+  const { projetId } = useProjet();
+  const { notifyError, NotificationToast } = useNotification();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const phase = findPhase(searchParams.get('phase') || DEFAULT_PHASE).slug;
 
-    const progress = activites.length > 0
-        ? Math.round(activites.reduce((sum, activity) => sum + (activity.progression ?? 0), 0) / activites.length)
-        : 0;
+  const defauts = WIDGETS_PAR_DEFAUT[phase] ?? [];
+  const [selection, setSelection] = useState<string[]>(defauts);
+  const [configId, setConfigId] = useState<string | undefined>(undefined);
+  const [menuOuvert, setMenuOuvert] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-    const completedTasks = activites.filter(activity => activity.statut_activite === 'Terminé').length;
-    const remainingTasks = activites.length - completedTasks;
+  // Chargement de la configuration de la phase (sinon sélection par défaut).
+  useEffect(() => {
+    let annule = false;
+    setSelection(WIDGETS_PAR_DEFAUT[phase] ?? []);
+    setConfigId(undefined);
+    if (!isBackendId(projetId)) return;
+    chargerConfigTableauBord(projetId, phase)
+      .then((config) => {
+        if (annule || !config) return;
+        setConfigId(config.id);
+        setSelection(config.widgets);
+      })
+      .catch(() => {});
+    return () => { annule = true; };
+  }, [projetId, phase]);
 
-    const sponsor = partiesPrenantes.find(p => p.role === 'Sponsor');
-    const chefProjet = partiesPrenantes.find(p => p.role === 'Chef projet');
-    const proprietaire = chefProjet?.nom_entite || sponsor?.nom_entite || 'À définir';
-
-    const currentProject = {
-        id: projet.id_projet,
-        name: projet.nom_projet || 'Projet sans nom',
-        propritaire: proprietaire,
-        status: projet.statut_projet || 'En attente',
-        description: projet.description_projet || 'Aucune description',
-        budget: projet.budget_total != null ? `${projet.budget_total.toLocaleString('fr-FR')} XOF` : 'À définir',
-        progress,
-        tasks: activites.length,
-        completedTasks,
-        remainingTasks,
-        risks: risques.length,
-        livrables: livrables.length,
-        wbs: wbs.length,
-        couts: couts.length,
-        projectId: params?.projetId || projet.id_projet
+  // Fermeture du menu au clic extérieur.
+  useEffect(() => {
+    if (!menuOuvert) return;
+    const onClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOuvert(false);
     };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, [menuOuvert]);
 
-    const joursAvantEcheance = projet.date_fin_prevue
-        ? Math.ceil((new Date(projet.date_fin_prevue).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-        : null;
-    const risquesOuverts = risques.filter(r => r.statut_risque === 'Ouvert');
-
-    const alerts: DashboardAlert[] = [];
-
-    if (partiesPrenantes.length === 0) {
-        alerts.push({
-            variant: 'warning',
-            title: 'Parties prenantes manquantes',
-            message: "Aucune partie prenante n'a encore été ajoutée pour ce projet."
-        });
+  const sauvegarder = async (widgets: string[]) => {
+    setSelection(widgets);
+    if (!isBackendId(projetId)) return;
+    try {
+      const config = await enregistrerConfigTableauBord(projetId, phase, widgets, configId);
+      setConfigId(config.id);
+    } catch (err) {
+      notifyError(formatApiError(err));
     }
-    if (charte.statut_charte !== 'Approuvé') {
-        alerts.push({
-            variant: 'warning',
-            title: 'Charte non approuvée',
-            message: 'La charte du projet doit encore être validée par le sponsor et le chef de projet.'
-        });
-    }
-    if (projet.statut_projet !== 'Terminé' && joursAvantEcheance != null && joursAvantEcheance < 0) {
-        alerts.push({
-            variant: 'error',
-            title: 'Échéance dépassée',
-            message: `La date de fin prévue (${projet.date_fin_prevue}) est dépassée.`
-        });
-    } else if (projet.statut_projet !== 'Terminé' && joursAvantEcheance != null && joursAvantEcheance <= 14) {
-        alerts.push({
-            variant: 'warning',
-            title: 'Échéance proche',
-            message: `Le projet doit se terminer dans ${joursAvantEcheance} jour(s) (${projet.date_fin_prevue}).`
-        });
-    }
-    if (risquesOuverts.length > 0) {
-        alerts.push({
-            variant: 'warning',
-            title: 'Risques ouverts',
-            message: `${risquesOuverts.length} risque(s) encore ouvert(s) à traiter.`
-        });
-    }
-    if (alerts.length === 0) {
-        alerts.push({
-            variant: 'success',
-            title: 'Tout est en ordre',
-            message: 'Aucune alerte pour le moment sur ce projet.'
-        });
-    }
+  };
 
-    return (
-        <div className='col col-auto w-full space-y-6'>
-            {/* Project Header */}
-            <div className='bg-white rounded-xl p-6 shadow-sm border border-gray-200'>
-                <div className='flex items-center justify-between'>
-                    <div>
-                        <h1 className='text-2xl font-bold text-slate-900'>{currentProject.name}</h1>
-                        <p className='text-slate-600 mt-1'>{currentProject.description}</p>
-                    </div>
-                    <Badge variant={
-                        currentProject.status === 'En cours' ? 'success' :
-                        currentProject.status === 'Terminé' ? 'secondary' :
-                        'warning'
-                    }>
-                        {currentProject.status}
-                    </Badge>
-                </div>
+  const basculer = (cle: string) => {
+    const suivante = selection.includes(cle) ? selection.filter((c) => c !== cle) : [...selection, cle];
+    void sauvegarder(suivante);
+  };
 
-                <div className='flex items-center gap-6 mt-4'>
-                    <div className='flex items-center gap-2'>
-                        <span className='text-sm text-slate-500'>Propriétaire:</span>
-                        <span className='font-medium'>{currentProject.propritaire}</span>
-                    </div>
-                    <div className='flex items-center gap-2'>
-                        <span className='text-sm text-slate-500'>Budget:</span>
-                        <span className='font-medium'>{currentProject.budget}</span>
-                    </div>
-                    <div className='flex items-center gap-2'>
-                        <span className='text-sm text-slate-500'>Progression:</span>
-                        <span className='font-medium'>{currentProject.progress}%</span>
-                    </div>
-                </div>
-            </div>
+  // Ordre d'affichage : celui du catalogue.
+  const affiches = WIDGETS.filter((w) => selection.includes(w.cle));
 
-            {/* Stats Cards */}
-            <div className='flex justify-between'>
-                <Card hover className='w-1/4 mx-1'>
-                    <CardContent className='flex'>
-                        <div className='w-1 bg-blue-500 rounded-full'></div>
-                        <div className='px-4'>
-                            <p className='text-3xl font-bold text-slate-900'>{currentProject.tasks}</p>
-                            <p className='text-sm text-slate-600'>Total tâches</p>
-                        </div>
-                    </CardContent>
-                </Card>
+  return (
+    <div className="w-full space-y-5">
+      {NotificationToast}
 
-                <Card hover className='w-1/4 mx-1'>
-                    <CardContent className='flex'>
-                        <div className='w-1 bg-green-500 rounded-full'></div>
-                        <div className='px-4'>
-                            <p className='text-3xl font-bold text-slate-900'>{currentProject.completedTasks}</p>
-                            <p className='text-sm text-slate-600'>Tâches terminées</p>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card hover className='w-1/4 mx-1'>
-                    <CardContent className='flex'>
-                        <div className='w-1 bg-amber-500 rounded-full'></div>
-                        <div className='px-4'>
-                            <p className='text-3xl font-bold text-slate-900'>{currentProject.remainingTasks}</p>
-                            <p className='text-sm text-slate-600'>Tâches restantes</p>
-                        </div>
-                    </CardContent>
-                </Card>
-
-                <Card hover className='w-1/4 mx-1'>
-                    <CardContent className='flex'>
-                        <div className='w-1 bg-purple-500 rounded-full'></div>
-                        <div className='px-4'>
-                            <p className='text-3xl font-bold text-slate-900'>{currentProject.progress}%</p>
-                            <p className='text-sm text-slate-600'>Progression</p>
-                        </div>
-                    </CardContent>
-                </Card>
-            </div>
-
-            {/* Main Content */}
-            <div className='flex my-5'>
-                <div className='w-3/4 h-full'>
-                    <Card className='h-full'>
-                        <CardHeader>
-                            <h4 className='text-lg font-semibold text-slate-900'>Aperçu du projet</h4>
-                        </CardHeader>
-                        <CardContent>
-                            <div className='space-y-4'>
-                                <div>
-                                    <h5 className='font-medium text-slate-900 mb-2'>Équipes impliquées</h5>
-                                    <div className='flex flex-wrap gap-2'>
-                                        {partiesPrenantes.length > 0 ? partiesPrenantes.map((partie) => (
-                                            <Badge key={partie.id_partie_prenante}>{partie.nom_entite}</Badge>
-                                        )) : <span className='text-sm text-slate-500'>Aucune partie prenante renseignée.</span>}
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <h5 className='font-medium text-slate-900 mb-2'>Résumé du projet</h5>
-                                    <div className='space-y-2 text-sm text-slate-600'>
-                                        <p>• WBS : {currentProject.wbs}</p>
-                                        <p>• Livrables : {currentProject.livrables}</p>
-                                        <p>• Risques : {currentProject.risks}</p>
-                                        <p>• Coûts : {currentProject.couts}</p>
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <h5 className='font-medium text-slate-900 mb-2'>Activités récentes</h5>
-                                    <div className='space-y-2 text-sm text-slate-600'>
-                                        {activites.length > 0 ? activites.slice(0, 3).map((activity) => (
-                                            <p key={activity.id_activites}>• {activity.nom_activite} — {activity.statut_activite}</p>
-                                        )) : <p>Aucune activité renseignée pour le moment.</p>}
-                                    </div>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                <div className='w-1/4 pl-2'>
-                    <Card className='h-full'>
-                        <CardHeader>
-                            <h4 className='text-lg font-semibold text-slate-900'>Alertes & informations</h4>
-                        </CardHeader>
-                        <CardContent>
-                            <div className='space-y-3'>
-                                {alerts.map((alert, index) => (
-                                    <Alert key={index} variant={alert.variant} title={alert.title} message={alert.message} />
-                                ))}
-                            </div>
-                        </CardContent>
-                    </Card>
-                </div>
-            </div>
-
-            {/* #12 : synthèse des sous-projets (masquée s'il n'y en a pas) */}
-            <SyntheseSousProjets projetId={currentProject.projectId} />
+      {/* Phase + personnalisation */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1 rounded-lg border border-gray-200 bg-white p-1">
+          {PHASES.map((p) => (
+            <button
+              key={p.slug}
+              type="button"
+              onClick={() => setSearchParams({ phase: p.slug })}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                p.slug === phase ? 'bg-[#1e3a5f] text-white' : 'text-slate-600 hover:bg-gray-100'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
-    )
+
+        <div className="relative" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOuvert((o) => !o)}
+            className="flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-gray-50"
+          >
+            <Icon name="settings" size="sm" />
+            Personnaliser
+            <Icon name={menuOuvert ? 'chevron-up' : 'chevron-down'} size="xs" />
+          </button>
+
+          {menuOuvert && (
+            <div className="absolute right-0 z-30 mt-1 w-72 rounded-lg border border-gray-200 bg-white p-2 shadow-lg">
+              <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-slate-500">
+                Éléments affichés — {findPhase(phase).label}
+              </p>
+              <ul className="max-h-80 overflow-y-auto">
+                {WIDGETS.map((w) => (
+                  <li key={w.cle}>
+                    <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-gray-50">
+                      <input
+                        type="checkbox"
+                        checked={selection.includes(w.cle)}
+                        onChange={() => basculer(w.cle)}
+                        className="h-4 w-4 accent-[#1e3a5f]"
+                      />
+                      {w.libelle}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => { void sauvegarder(defauts); }}
+                className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-[#1e3a5f] hover:bg-gray-50"
+              >
+                Réinitialiser la sélection par défaut de la phase
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Widgets */}
+      {affiches.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center text-sm text-slate-500">
+          Aucun élément sélectionné pour cette phase. Utilisez « Personnaliser » pour en ajouter.
+        </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-2">
+          {affiches.map(({ cle, large, Composant }) => (
+            <div key={cle} className={large ? 'lg:col-span-2' : ''}>
+              <Composant />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

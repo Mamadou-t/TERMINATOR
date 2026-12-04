@@ -7,6 +7,8 @@ export interface Utilisateur {
   prenom: string;
   is_staff: boolean;
   cree_le: string;
+  /** Présence (#4) : dernier heartbeat reçu par le serveur. */
+  derniere_activite?: string | null;
 }
 
 interface ConnexionReponse {
@@ -57,4 +59,9 @@ export async function deconnexion(): Promise<void> {
 
 export async function recupererProfil(): Promise<Utilisateur> {
   return apiRequest<Utilisateur>('/auth/moi/');
+}
+
+/** Présence (#4) : signale au serveur que l'utilisateur est actif. */
+export async function envoyerPresence(): Promise<void> {
+  await apiRequest('/auth/presence/', { method: 'POST' });
 }

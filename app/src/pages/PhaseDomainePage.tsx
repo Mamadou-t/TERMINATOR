@@ -3,10 +3,17 @@ import { Navigate, useParams } from 'react-router';
 import { Icon, KpiCard, ProcessusNav } from '~/src/components';
 import { findDomaine, findPhase, defaultDomaineForPhase, processusForDomaine } from '~/src/lib/domaines';
 import { useDomaineInfo } from '~/src/lib/domaineInfo';
+import { useProjet } from '~/src/context/ProjetContext';
 
 export default function PhaseDomainePage() {
     const { projetId, phase, domaine } = useParams();
+    const { projet, isLoadingProjet } = useProjet();
     const phaseDef = findPhase(phase);
+
+    // Un dossier ne porte pas de données : ses phases/domaines renvoient vers sa synthèse.
+    if (!isLoadingProjet && projet.est_dossier) {
+        return <Navigate to={`/projet/${projetId}/Dashboard`} replace />;
+    }
 
     // Domaine non concerné par la phase (URL directe) : on redirige vers le
     // premier domaine autorisé de la phase.
